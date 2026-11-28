@@ -25,6 +25,8 @@ const view = ref<View>('estante')
 const statusFilter = ref<ReadStatus | 'todos'>('todos')
 const search = ref('')
 const viewer = ref<string>('me')
+const viewerPinned = ref(false)
+const VIEWER_KEY_PREFIX = 'ml.library.viewer'
 
 const shelfStatuses: ReadStatus[] = ['a_ler', 'lendo', 'lido', 'abandonado']
 
@@ -38,17 +40,48 @@ const viewerName = computed(() =>
   viewer.value === 'me' ? 'você' : members.nameOf(viewer.value),
 )
 
+function viewerStorageKey(): string | null {
+  return session.spaceId ? `${VIEWER_KEY_PREFIX}.${session.spaceId}` : null
+}
+
+function saveViewer(value: string): void {
+  const key = viewerStorageKey()
+  if (key) localStorage.setItem(key, value)
+}
+
+function chooseViewer(value: string): void {
+  viewer.value = value
+  viewerPinned.value = true
+  saveViewer(value)
+}
+
+/** Restaura a estante que a pessoa estava vendo neste espaço. */
+function initViewer(): void {
+  const key = viewerStorageKey()
+  const stored = key ? localStorage.getItem(key) : null
+  if (stored === 'me' || (stored && members.members.some((member) => member.user === stored))) {
+    viewer.value = stored
+    viewerPinned.value = true
+    return
+  }
+  viewer.value = 'me'
+  viewerPinned.value = false
+}
+
 /**
  * Quem acabou de entrar no espaço ainda não tem estante própria. Nesse caso,
- * mostra a estante de quem já cadastrou livros para não parecer vazia.
+ * mostra a estante de quem já cadastrou livros e lembra a escolha.
  */
 function maybeShowPartnerShelf(): void {
-  if (viewer.value !== 'me') return
+  if (viewerPinned.value || viewer.value !== 'me') return
   if (library.shelfFor(myId.value).some((entry) => entry.userBook)) return
   const other = others.value.find((member) =>
     library.shelfFor(member.user).some((entry) => entry.userBook),
   )
-  if (other) viewer.value = other.user
+  if (!other) return
+  viewer.value = other.user
+  viewerPinned.value = true
+  saveViewer(other.user)
 }
 
 function queueIndex(bookId: string): number {
@@ -123,10 +156,16 @@ async function addToCatalog(bookId: string): Promise<void> {
   await library.updateUserBook(bookId, { status: 'quero_ler' })
 }
 
-onMounted(async () => {
+async function loadShelfView(): Promise<void> {
   await Promise.all([library.load(), members.load()])
+  initViewer()
   maybeShowPartnerShelf()
-})
+}
+
+onMounted(() => void loadShelfView())
+
+// Troca de espaço: restaura a estante vista naquele espaço.
+watch(() => session.spaceId, () => void loadShelfView())
 
 // Refresh the shelf when a background sync brings new data.
 watch(
@@ -156,7 +195,7 @@ watch(
     </Transition>
 
     <div v-if="members.hasPartner && view !== 'catalogo'" class="flex flex-wrap items-center gap-2">
-      <button class="chip" :class="{ 'chip-active': viewer === 'me' }" @click="viewer = 'me'">
+      <button class="chip" :class="{ 'chip-active': viewer === 'me' }" @click="chooseViewer('me')">
         <Avatar :name="members.me?.name ?? session.user?.name ?? 'Eu'" :size="18" /> Eu
       </button>
       <button
@@ -164,7 +203,7 @@ watch(
         :key="member.id"
         class="chip"
         :class="{ 'chip-active': viewer === member.user }"
-        @click="viewer = member.user"
+        @click="chooseViewer(member.user)"
       >
         <Avatar :name="member.name" :size="18" /> {{ member.name }}
       </button>

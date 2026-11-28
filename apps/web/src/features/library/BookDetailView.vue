@@ -73,6 +73,13 @@ const partnerStatusText = computed(() => {
 
 const isCurrentBook = computed(() => session.user?.currentBook === bookId.value)
 
+const shelfStateLabel = computed(() => {
+  if (!userBook.value) return 'No catálogo do espaço'
+  if (userBook.value.status === 'lido') return 'Concluído'
+  if (userBook.value.status === 'lendo') return 'Lendo agora'
+  return 'Na sua lista'
+})
+
 // ---- rating & review ----
 const reviewText = ref('')
 const reviewPublic = ref(false)
@@ -109,6 +116,11 @@ function shareReview(): void {
   const text = reviewText.value.trim()
   if (!text || !book.value) return
   openPublish(`“${text}” — ${book.value.title}`)
+}
+
+async function markAsWanted(): Promise<void> {
+  if (!book.value) return
+  await library.updateUserBook(book.value.id, { status: 'quero_ler' })
 }
 
 async function setCurrentBook(): Promise<void> {
@@ -445,7 +457,7 @@ watch(
         <BookCover :book-id="book.id" :title="book.title" :author="book.authors[0]" :cover-url="book.coverUrl" :ribbon="userBook?.status === 'lendo'" />
       </div>
       <div class="flex min-w-0 flex-1 flex-col gap-2">
-        <p class="eyebrow">{{ userBook?.status === 'lido' ? 'Concluído' : userBook?.status === 'lendo' ? 'Lendo agora' : 'Na sua lista' }}</p>
+        <p class="eyebrow">{{ shelfStateLabel }}</p>
         <h1 class="display-hero text-2xl leading-tight">{{ book.title }}</h1>
         <p class="text-sm text-ink-soft">{{ book.authors.join(', ') || 'Autor desconhecido' }}</p>
         <BookReview :book="book" :status="userBook?.status" @changed="onStatusChanged" />
@@ -519,6 +531,22 @@ watch(
       <button class="btn btn-primary btn-sm" @click="formatOpen = true">
         <AppIcon name="books" :size="14" /> Tenho este livro
       </button>
+    </div>
+
+    <!-- Livro do catálogo do espaço que ainda não está na minha estante -->
+    <div v-else class="card space-y-3 p-4 sm:p-5">
+      <p class="text-sm text-ink-soft">
+        Este livro já está no <strong class="text-ink">catálogo do espaço</strong>. Adicione à sua
+        estante para acompanhar a sua leitura.
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <button class="btn btn-secondary btn-sm" @click="markAsWanted">
+          <AppIcon name="bookmark" :size="14" /> Quero ler
+        </button>
+        <button class="btn btn-primary btn-sm" @click="formatOpen = true">
+          <AppIcon name="books" :size="14" /> Tenho este livro
+        </button>
+      </div>
     </div>
 
     <div class="card space-y-3 p-4 sm:p-5">
