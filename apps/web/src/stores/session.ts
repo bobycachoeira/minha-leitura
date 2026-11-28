@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { setAccessToken, setStepUpToken } from '../api/client.js'
+import { onTokenRefresh, setAccessToken, setStepUpToken } from '../api/client.js'
 
 export interface SessionUser {
   id: string
@@ -61,6 +61,8 @@ export const useSessionStore = defineStore('session', () => {
     setUser(null)
     applyStepUp(null)
   }
+
+  onTokenRefresh((next) => setToken(next))
 
   return {
     token,

@@ -5,11 +5,62 @@ import { useErrorsStore } from '../stores/errors.js'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
+const REFRESH_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
+
 let accessToken: string | null = null
 let stepUpToken: string | null = null
+let tokenRefreshHandler: ((token: string) => void) | null = null
+let refreshInFlight: Promise<boolean> | null = null
 
 export function setAccessToken(token: string | null): void {
   accessToken = token
+}
+
+/** Registers a handler invoked after the access token is renewed. */
+export function onTokenRefresh(handler: ((token: string) => void) | null): void {
+  tokenRefreshHandler = handler
+}
+
+export function tokenExpiresAt(token: string): number | null {
+  const payload = token.split('.')[1]
+  if (!payload) return null
+  try {
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+    const decoded = JSON.parse(atob(padded)) as { exp?: unknown }
+    return typeof decoded.exp === 'number' ? decoded.exp * 1000 : null
+  } catch {
+    return null
+  }
+}
+
+async function refreshAccessToken(): Promise<boolean> {
+  if (!accessToken) return false
+  const url = API_URL.startsWith('http')
+    ? new URL('/api/collections/users/auth-refresh', API_URL)
+    : new URL('/api/collections/users/auth-refresh', window.location.origin)
+  const res = await fetch(url.toString(), {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!res.ok) return false
+  const data = (await res.json()) as { token?: string }
+  if (!data.token) return false
+  accessToken = data.token
+  tokenRefreshHandler?.(data.token)
+  return true
+}
+
+async function ensureFreshToken(): Promise<void> {
+  if (!accessToken) return
+  const expiresAt = tokenExpiresAt(accessToken)
+  if (!expiresAt || expiresAt - Date.now() > REFRESH_WINDOW_MS) return
+  refreshInFlight ??= refreshAccessToken()
+  try {
+    await refreshInFlight
+  } finally {
+    refreshInFlight = null
+  }
 }
 
 export function setStepUpToken(token: string | null): void {
@@ -77,6 +128,8 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
   for (const [key, value] of Object.entries(options.query ?? {})) {
     if (value !== undefined) url.searchParams.set(key, String(value))
   }
+
+  if (options.auth !== false) await ensureFreshToken()
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (options.auth !== false && accessToken) headers.Authorization = `Bearer ${accessToken}`

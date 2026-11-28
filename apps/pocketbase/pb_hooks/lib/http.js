@@ -43,6 +43,14 @@ function header(c, name) {
   }
 }
 
+function clientIp(c) {
+  try {
+    return c.realIP() || ''
+  } catch (err) {
+    return ''
+  }
+}
+
 function authRecord(c) {
   try {
     const info = c.requestInfo()
@@ -95,6 +103,7 @@ module.exports = {
   queryParam: queryParam,
   pathParam: pathParam,
   header: header,
+  clientIp: clientIp,
   authRecord: authRecord,
   jsonField: jsonField,
   ok: ok,

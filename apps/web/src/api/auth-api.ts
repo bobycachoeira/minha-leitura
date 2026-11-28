@@ -38,11 +38,14 @@ export async function requestMagicLink(email: string): Promise<{ sent: boolean }
   return apiFetch('/api/auth/magic-link/request', { method: 'POST', auth: false, body: { email } })
 }
 
-export async function verifyMagicLink(token: string): Promise<VerifyMagicLinkResult> {
+export async function verifyMagicLink(
+  token: string,
+  email?: string,
+): Promise<VerifyMagicLinkResult> {
   return apiFetch('/api/auth/magic-link/verify', {
     method: 'POST',
     auth: false,
-    body: { token, deviceId: getDeviceId() },
+    body: { token, email: email || undefined, deviceId: getDeviceId() },
   })
 }
 

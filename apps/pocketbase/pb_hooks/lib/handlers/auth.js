@@ -58,17 +58,20 @@ function requestMagicLinkHandler(c) {
   if (!limit.allowed) return http.fail(c, 429, 'rate_limited', 'Muitas solicitações; aguarde')
 
   ensureUser(email)
-  var token = magicLink.create(email)
+  var code = magicLink.create(email)
   var appUrl = $os.getenv('CF_APP_URL') || 'http://localhost:5173'
-  var link = appUrl + '/login?token=' + token
-  // Dev convenience: log the link so you can grab it from container logs.
+  var link = appUrl + '/login?token=' + code
+  // Dev convenience: log the code and link so you can grab them from the container logs.
+  http.logStructured('MAGIC_CODE', { email: email, code: code })
   http.logStructured('MAGIC_LINK', { email: email, link: link })
   try {
     mailer.send(
       $app,
       email,
-      'Seu acesso ao Minha Leitura',
-      '<p>Use este link único (expira em 15 minutos): <a href="' + link + '">Entrar</a></p>',
+      'Seu código de acesso ao Minha Leitura',
+      '<p>Seu código de acesso é:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">' +
+        code +
+        '</p><p>Ele expira em 15 minutos e só pode ser usado uma vez.</p>',
     )
   } catch (err) {
     http.logStructured('magic_link.mail_failed', { error: String(err) })
@@ -79,8 +82,14 @@ function requestMagicLinkHandler(c) {
 
 function verifyMagicLinkHandler(c) {
   var data = body(c)
-  var email = magicLink.consume(data.token)
-  if (!email) return http.fail(c, 401, 'invalid_token', 'Link inválido ou expirado')
+  var ip = http.clientIp(c) || 'unknown'
+  var attempt = ratelimit.check('magic_verify', ip, 30, 15 * 60 * 1000)
+  if (!attempt.allowed) return http.fail(c, 429, 'rate_limited', 'Muitas tentativas; aguarde')
+  var email = magicLink.consume(
+    String(data.token || '').trim(),
+    String(data.email || '').toLowerCase().trim(),
+  )
+  if (!email) return http.fail(c, 401, 'invalid_token', 'Código inválido ou expirado')
 
   var user = null
   try {

@@ -10,7 +10,7 @@ test.describe('Autenticação', () => {
   test('marido entra por Magic Link e conclui o 2FA', async ({ page, backend }) => {
     await page.goto('/login')
     await page.locator('input[type="email"]').fill(MARIDO.email)
-    await page.getByRole('button', { name: /Enviar link/i }).click()
+    await page.getByRole('button', { name: /Enviar código/i }).click()
     await expect(page.getByText(/Se o e-mail existir/)).toBeVisible()
 
     let token: string | null = null
@@ -20,7 +20,8 @@ test.describe('Autenticação', () => {
     }
     expect(token).toBeTruthy()
 
-    await page.goto(`/login?token=${token}`)
+    await page.locator('input[autocomplete="one-time-code"]').fill(token as string)
+    await page.getByRole('button', { name: /Entrar com o código/i }).click()
     await expect(page.getByRole('heading', { name: /Verificação em duas etapas/ })).toBeVisible({
       timeout: 15_000,
     })

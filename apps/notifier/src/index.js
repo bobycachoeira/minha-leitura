@@ -22,10 +22,13 @@ function nowInTz() {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).formatToParts(new Date())
   const get = (type) => parts.find((p) => p.type === type)?.value ?? '00'
-  return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}` }
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    time: `${get('hour')}:${get('minute')}`,
+  }
 }
 
 async function adminToken() {
@@ -75,16 +78,50 @@ async function fetchUserName(token, id, cache) {
   return name
 }
 
-async function sendTo(prefs, payload, webpush) {
+/** Persists the remaining subscriptions after dropping expired endpoints. */
+async function pruneSubscriptions(token, prefs, dead) {
+  const remaining = (prefs.subscriptions ?? []).filter(
+    (subscription) => !subscription || !dead.has(subscription.endpoint),
+  )
+  prefs.subscriptions = remaining
+  try {
+    const res = await fetch(
+      `${PB_URL}/api/collections/notification_preferences/records/${prefs.id}`,
+      {
+        method: 'PATCH',
+        headers: { Authorization: token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subscriptions: remaining }),
+      },
+    )
+    if (!res.ok) {
+      log('notifier.prune_failed', { status: res.status, removed: dead.size })
+    } else {
+      log('notifier.subscriptions_pruned', { removed: dead.size, remaining: remaining.length })
+    }
+  } catch (error) {
+    log('notifier.prune_failed', { message: String(error), removed: dead.size })
+  }
+}
+
+async function sendTo(token, prefs, payload, webpush) {
   let sent = 0
+  const dead = new Set()
   for (const subscription of prefs.subscriptions ?? []) {
     try {
       await webpush.sendNotification(subscription, JSON.stringify(payload))
       sent += 1
     } catch (error) {
-      log('notifier.send_failed', { message: String(error) })
+      const status = error && error.statusCode
+      const endpoint = subscription && subscription.endpoint
+      if ((status === 404 || status === 410) && endpoint) {
+        dead.add(endpoint)
+        log('notifier.subscription_expired', { status, endpoint })
+      } else {
+        log('notifier.send_failed', { status, message: String(error) })
+      }
     }
   }
+  if (dead.size > 0) await pruneSubscriptions(token, prefs, dead)
   return sent
 }
 
@@ -102,13 +139,17 @@ function prefKeyFor(kind) {
 function payloadFor(kind, actor, body) {
   const title = 'Minha Leitura'
   if (kind === 'like') return { title, body: `${actor} curtiu sua publicação`, url: '/' }
-  if (kind === 'comment') return { title, body: `${actor} comentou: ${body ?? ''}`.slice(0, 140), url: '/' }
+  if (kind === 'comment')
+    return { title, body: `${actor} comentou: ${body ?? ''}`.slice(0, 140), url: '/' }
   if (kind === 'follow') return { title, body: `${actor} começou a te seguir`, url: '/' }
   if (kind === 'post') return { title, body: `${actor} publicou algo novo`, url: '/' }
   if (kind === 'period') return { title, body: body || 'Seu período de meta fechou', url: '/goals' }
-  if (kind === 'milestone') return { title, body: body || 'Você desbloqueou uma conquista!', url: '/achievements' }
-  if (kind === 'retrospective') return { title, body: body || 'Sua retrospectiva está pronta!', url: '/retrospective' }
-  if (kind === 'test') return { title, body: 'Tudo pronto! Você receberá as notificações.', url: '/' }
+  if (kind === 'milestone')
+    return { title, body: body || 'Você desbloqueou uma conquista!', url: '/achievements' }
+  if (kind === 'retrospective')
+    return { title, body: body || 'Sua retrospectiva está pronta!', url: '/retrospective' }
+  if (kind === 'test')
+    return { title, body: 'Tudo pronto! Você receberá as notificações.', url: '/' }
   return { title, body: `${actor} interagiu com você`, url: '/' }
 }
 
@@ -128,11 +169,12 @@ async function deliverEvents(token, webpush, prefsByUser) {
       skipped += 1
     } else {
       const actor = await fetchUserName(token, n.actor, nameCache)
-      sent += await sendTo(prefs, payloadFor(n.kind, actor, n.body), webpush)
+      sent += await sendTo(token, prefs, payloadFor(n.kind, actor, n.body), webpush)
     }
     await markPushed(token, n.id)
   }
-  if (notifications.length > 0) log('notifier.events', { total: notifications.length, sent, skipped })
+  if (notifications.length > 0)
+    log('notifier.events', { total: notifications.length, sent, skipped })
 }
 
 async function markPushed(token, id) {
@@ -171,6 +213,7 @@ async function deliverReminders(token, webpush, prefsList, loggedToday) {
       continue
     }
     sent += await sendTo(
+      token,
       prefs,
       { title: 'Minha Leitura', body: 'Não esqueça de registrar sua leitura de hoje 📚', url: '/' },
       webpush,
@@ -197,6 +240,7 @@ async function deliverPartnerNudges(token, webpush, prefsList, loggedToday, memb
     if (!reader) continue
     const name = await fetchUserName(token, reader.user, nameCache)
     sent += await sendTo(
+      token,
       prefs,
       { title: 'Minha Leitura', body: `${name} leu hoje — e você? 📖`, url: '/' },
       webpush,
@@ -224,6 +268,7 @@ async function deliverNearGoal(token, webpush, prefsList, periods) {
       if (sentKeys.has(key)) continue
       const left = target - progress
       sent += await sendTo(
+        token,
         prefs,
         { title: 'Minha Leitura', body: `Faltam ${left} para bater sua meta! 💪`, url: '/goals' },
         webpush,
@@ -258,8 +303,7 @@ async function tick() {
 
   await deliverEvents(token, webpush, prefsByUser)
 
-  const needsToday =
-    prefsList.some((p) => p.goal_reminders !== false || p.partner_nudges !== false)
+  const needsToday = prefsList.some((p) => p.goal_reminders !== false || p.partner_nudges !== false)
   const todayLogs = needsToday
     ? await listRecords(token, 'reading_logs', `date >= "${date} 00:00:00.000Z"`)
     : []
