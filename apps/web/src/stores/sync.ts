@@ -1,14 +1,20 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { Table } from 'dexie'
 import { apiFetch } from '../api/client.js'
 import { db } from '../db/schema.js'
 import type { OutboxItem } from '../db/schema.js'
 import { listOutbox, settleOutbox, failOutbox } from '../db/repositories.js'
 import { useErrorsStore } from './errors.js'
+import { useSessionStore } from './session.js'
 import type { PushResponse, PullResponse, PullChange } from '@ml/shared'
 
 const CURSOR_KEY = 'ml.cursor'
+
+/** Cursor por espaço: entrar em um espaço novo precisa baixar o histórico dele. */
+function cursorKeyFor(spaceId: string | null): string | null {
+  return spaceId ? `${CURSOR_KEY}.${spaceId}` : null
+}
 
 type ServerRecord = Record<string, unknown>
 
@@ -157,13 +163,31 @@ async function dedupeLocalLogs(): Promise<void> {
 }
 
 export const useSyncStore = defineStore('sync', () => {
+  const session = useSessionStore()
   const syncing = ref(false)
   const pendingCount = ref(0)
   const attempts = ref(0)
   const failedItems = ref<OutboxItem[]>([])
   const lastError = ref<string | null>(null)
   const lastSyncedAt = ref<string | null>(null)
-  const cursor = ref<string>(localStorage.getItem(CURSOR_KEY) ?? '0')
+  const cursor = ref<string>('0')
+
+  function readCursor(): string {
+    const key = cursorKeyFor(session.spaceId)
+    cursor.value = (key ? localStorage.getItem(key) : null) ?? '0'
+    return cursor.value
+  }
+
+  function writeCursor(value: string): void {
+    cursor.value = value
+    const key = cursorKeyFor(session.spaceId)
+    if (key) localStorage.setItem(key, value)
+  }
+
+  watch(
+    () => session.spaceId,
+    () => readCursor(),
+  )
 
   async function refreshPending(): Promise<void> {
     const items = await db.outbox.toArray()
@@ -173,6 +197,7 @@ export const useSyncStore = defineStore('sync', () => {
   }
 
   async function bootstrap(): Promise<void> {
+    readCursor()
     await refreshPending()
     await dedupeLocalLogs()
   }
@@ -208,17 +233,17 @@ export const useSyncStore = defineStore('sync', () => {
     }
   }
 
-  /** Pulls deltas since the cursor and mirrors them locally, including deletes. */
+  /** Pulls deltas since this space's cursor and mirrors them locally. */
   async function pull(): Promise<void> {
+    if (!session.spaceId) return
     const response = await apiFetch<PullResponse>('/api/sync/pull', {
-      query: { since: cursor.value, limit: 200 },
+      query: { since: readCursor(), limit: 200 },
     })
     for (const change of response.changes) {
       await applyChange(change)
     }
     await dedupeLocalLogs()
-    cursor.value = response.cursor
-    localStorage.setItem(CURSOR_KEY, response.cursor)
+    writeCursor(response.cursor)
   }
 
   async function sync(): Promise<void> {
@@ -267,8 +292,8 @@ export const useSyncStore = defineStore('sync', () => {
     await db.outbox.clear()
     await db.coverCache.clear()
     await db.catalogCache.clear()
-    cursor.value = '0'
-    localStorage.setItem(CURSOR_KEY, '0')
+    localStorage.removeItem(CURSOR_KEY)
+    writeCursor('0')
     await refreshPending()
     await sync()
   }

@@ -34,6 +34,22 @@ const shelf = computed(() => library.shelfFor(selectedOwner.value))
 const catalogShelf = computed(() => library.shelfFor(myId.value))
 const others = computed(() => members.members.filter((m) => !m.isSelf))
 const queue = computed(() => (viewer.value === 'me' ? library.myQueue() : []))
+const viewerName = computed(() =>
+  viewer.value === 'me' ? 'você' : members.nameOf(viewer.value),
+)
+
+/**
+ * Quem acabou de entrar no espaço ainda não tem estante própria. Nesse caso,
+ * mostra a estante de quem já cadastrou livros para não parecer vazia.
+ */
+function maybeShowPartnerShelf(): void {
+  if (viewer.value !== 'me') return
+  if (library.shelfFor(myId.value).some((entry) => entry.userBook)) return
+  const other = others.value.find((member) =>
+    library.shelfFor(member.user).some((entry) => entry.userBook),
+  )
+  if (other) viewer.value = other.user
+}
 
 function queueIndex(bookId: string): number {
   return queue.value.findIndex((b) => b.book === bookId)
@@ -107,15 +123,18 @@ async function addToCatalog(bookId: string): Promise<void> {
   await library.updateUserBook(bookId, { status: 'quero_ler' })
 }
 
-onMounted(() => {
-  void library.load()
-  void members.load()
+onMounted(async () => {
+  await Promise.all([library.load(), members.load()])
+  maybeShowPartnerShelf()
 })
 
 // Refresh the shelf when a background sync brings new data.
 watch(
   () => sync.lastSyncedAt,
-  () => void library.load(),
+  async () => {
+    await library.load()
+    maybeShowPartnerShelf()
+  },
 )
 </script>
 
@@ -149,6 +168,9 @@ watch(
       >
         <Avatar :name="member.name" :size="18" /> {{ member.name }}
       </button>
+      <p v-if="viewer !== 'me'" class="w-full text-xs text-ink-mute">
+        Mostrando a estante de {{ viewerName }}.
+      </p>
     </div>
 
     <div class="flex flex-wrap items-center gap-2">

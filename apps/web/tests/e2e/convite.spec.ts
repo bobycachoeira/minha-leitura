@@ -1,4 +1,4 @@
-import { test, expect, ESPOSA, MARIDO, type Backend, type Page } from './fixtures'
+import { test, expect, BOOKS, ESPOSA, MARIDO, type Backend, type Page } from './fixtures'
 
 async function createInvite(backend: Backend, email: string): Promise<string> {
   const step = await backend.api<{ meta?: { stepUpToken?: string } }>('/api/auth/2fa/verify', {
@@ -77,6 +77,22 @@ test.describe('Convite por link', () => {
 
     await page.goto('/space')
     await expect(page.getByText('Membros', { exact: true })).toBeVisible({ timeout: 15_000 })
+  })
+
+  test('convidado baixa e vê o acervo já cadastrado no espaço', async ({ page, backend }) => {
+    const guest = `convidado-${Date.now()}@casal.test`
+    await createInvite(backend, guest)
+    // Simula um cursor global antigo (de outro espaço) que não pode esconder o histórico.
+    await page.addInitScript(() => localStorage.setItem('ml.cursor', '999999'))
+
+    await page.goto('/login')
+    await loginWithCode(page, backend, guest)
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('ml.space')), { timeout: 15_000 })
+      .toBe(backend.space)
+
+    await page.goto('/library')
+    await expect(page.getByText(BOOKS.domCasmurro.title).first()).toBeVisible({ timeout: 20_000 })
   })
 
   test('guarda leva ao convite em vez do onboarding', async ({ page, backend }) => {
