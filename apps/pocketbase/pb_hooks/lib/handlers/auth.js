@@ -83,7 +83,8 @@ function requestMagicLinkHandler(c) {
 function verifyMagicLinkHandler(c) {
   var data = body(c)
   var ip = http.clientIp(c) || 'unknown'
-  var attempt = ratelimit.check('magic_verify', ip, 30, 15 * 60 * 1000)
+  var verifyLimit = Number($os.getenv('CF_MAGIC_VERIFY_LIMIT') || 30)
+  var attempt = ratelimit.check('magic_verify', ip, verifyLimit, 15 * 60 * 1000)
   if (!attempt.allowed) return http.fail(c, 429, 'rate_limited', 'Muitas tentativas; aguarde')
   var email = magicLink.consume(
     String(data.token || '').trim(),

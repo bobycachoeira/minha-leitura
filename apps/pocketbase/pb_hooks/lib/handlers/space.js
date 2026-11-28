@@ -170,6 +170,55 @@ function h_invites_get_api_invites_token_status(c) {
   return http.ok(c, { status: 'valid', expiresAt: invite.getString('expires_at') })
 }
 
+// Aceita automaticamente o convite pendente do e-mail da conta logada.
+// Assim o convidado entra no espaço só por fazer login, sem depender do link.
+function h_invites_post_api_invites_claim(c) {
+  var userId = auth.requireAuth(c)
+  if (!userId) return
+  var user = $app.findRecordById('users', userId)
+  var email = String(user.email() || '').toLowerCase()
+  if (!email) return http.ok(c, { spaceId: null })
+
+  var invites = []
+  try {
+    invites = $app.findRecordsByFilter(
+      'invites',
+      'email_invited = {:email} && used_at = null',
+      '-created',
+      0,
+      0,
+      { email: email },
+    )
+  } catch (e) {
+    invites = []
+  }
+
+  for (var i = 0; i < invites.length; i++) {
+    var invite = invites[i]
+    if (new Date(invite.getString('expires_at')).getTime() < Date.now()) continue
+    var spaceId = invite.getString('space')
+    var existing = auth.requireSpaceForUser($app, spaceId, userId)
+    if (!existing) {
+      var memberCollection = $app.findCollectionByNameOrId('space_members')
+      var member = new Record(memberCollection)
+      member.set('space', spaceId)
+      member.set('user', userId)
+      member.set('role', invite.getString('role'))
+      member.set('invite_status', 'accepted')
+      member.set('joined_at', new Date().toISOString())
+      member.set('sync_id', uid())
+      $app.save(member)
+    }
+    invite.set('used_at', new Date().toISOString())
+    invite.set('used_by', userId)
+    $app.save(invite)
+    audit.writeAudit($app, { space: spaceId, actor: userId, action: 'member.claim' })
+    return http.ok(c, { spaceId: spaceId })
+  }
+
+  return http.ok(c, { spaceId: null })
+}
+
 function h_space_post_api_invites_accept(c) {
   var userId = auth.requireAuth(c)
   if (!userId) return
@@ -256,6 +305,7 @@ module.exports = {
   h_space_get_api_spaces_id_members: h_space_get_api_spaces_id_members,
   h_space_post_api_spaces_id_invites: h_space_post_api_spaces_id_invites,
   h_invites_get_api_invites_token_status: h_invites_get_api_invites_token_status,
+  h_invites_post_api_invites_claim: h_invites_post_api_invites_claim,
   h_space_post_api_invites_accept: h_space_post_api_invites_accept,
   h_space_patch_api_spaces_id_members_userId: h_space_patch_api_spaces_id_members_userId
 }

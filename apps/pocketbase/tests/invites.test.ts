@@ -184,6 +184,32 @@ describe.skipIf(!pbAvailable)('invites (integration)', () => {
     expect(used.data.code).toBe('invite_used')
   })
 
+  it('aceita o convite pelo e-mail da conta no login, sem usar o link', async () => {
+    const email = uniqueEmail('claim')
+    const invite = await createInvite(email, 'viewer')
+    const guestToken = await login(pb, email)
+
+    const claimed = await api<{ spaceId?: string | null }>(pb, '/api/invites/claim', {
+      token: guestToken,
+      body: {},
+    })
+    expect(claimed.status).toBe(200)
+    expect(claimed.data.spaceId).toBe(spaceId)
+
+    const spaces = await api<Array<{ id: string }>>(pb, '/api/spaces', { token: guestToken })
+    expect(spaces.data.some((space) => space.id === spaceId)).toBe(true)
+
+    // O convite foi consumido: um segundo claim não encontra mais nada.
+    const again = await api<{ spaceId?: string | null }>(pb, '/api/invites/claim', {
+      token: guestToken,
+      body: {},
+    })
+    expect(again.data.spaceId).toBeNull()
+
+    const status = await api(pb, `/api/invites/${invite.token}/status`)
+    expect(status.status).toBe(410)
+  })
+
   it('recusa o aceite feito com outro e-mail', async () => {
     const invited = uniqueEmail('invited')
     const other = uniqueEmail('other')
@@ -214,6 +240,12 @@ describe.skipIf(!pbAvailable)('invites (integration)', () => {
 
     // O provisionamento ignora a expiração: o código de acesso é enviado.
     const guestToken = await login(pb, email)
+    const claimed = await api<{ spaceId?: string | null }>(pb, '/api/invites/claim', {
+      token: guestToken,
+      body: {},
+    })
+    expect(claimed.data.spaceId).toBeNull()
+
     const accepted = await api<{ code?: string }>(pb, '/api/invites/accept', {
       token: guestToken,
       body: { token: invite.token },

@@ -144,6 +144,9 @@ async function startBackend(): Promise<Backend> {
         CF_ADMIN_NAME: MARIDO.name,
         CF_STEPUP_TTL: '10m',
         CF_TIMEZONE: 'America/Sao_Paulo',
+        // A suíte faz muitos logins/step-ups no mesmo IP; evita bater no limite real.
+        CF_MAGIC_VERIFY_LIMIT: '1000',
+        CF_TWOFA_LIMIT: '1000',
       },
     },
   )

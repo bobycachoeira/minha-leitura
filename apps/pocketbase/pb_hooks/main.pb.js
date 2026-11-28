@@ -38,6 +38,7 @@ routerAdd("POST", "/api/spaces", (c) => require(`${__hooks}/lib/handlers/space.j
 routerAdd("GET", "/api/spaces/{id}/members", (c) => require(`${__hooks}/lib/handlers/space.js`).h_space_get_api_spaces_id_members(c));
 routerAdd("POST", "/api/spaces/{id}/invites", (c) => require(`${__hooks}/lib/handlers/space.js`).h_space_post_api_spaces_id_invites(c));
 routerAdd("GET", "/api/invites/{token}/status", (c) => require(`${__hooks}/lib/handlers/space.js`).h_invites_get_api_invites_token_status(c));
+routerAdd("POST", "/api/invites/claim", (c) => require(`${__hooks}/lib/handlers/space.js`).h_invites_post_api_invites_claim(c));
 routerAdd("POST", "/api/invites/accept", (c) => require(`${__hooks}/lib/handlers/space.js`).h_space_post_api_invites_accept(c));
 routerAdd("PATCH", "/api/spaces/{id}/members/{userId}", (c) => require(`${__hooks}/lib/handlers/space.js`).h_space_patch_api_spaces_id_members_userId(c));
 

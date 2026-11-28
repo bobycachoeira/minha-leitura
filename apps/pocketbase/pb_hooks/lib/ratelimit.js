@@ -25,7 +25,8 @@ module.exports = {
     return check('magic_link', key, 5, 15 * 60 * 1000)
   },
   twofa: function (key) {
-    return check('twofa', key, 5, 10 * 60 * 1000)
+    var limit = Number($os.getenv('CF_TWOFA_LIMIT') || 5)
+    return check('twofa', key, limit, 10 * 60 * 1000)
   },
   invite: function (key) {
     return check('invite', key, 10, 24 * 60 * 60 * 1000)

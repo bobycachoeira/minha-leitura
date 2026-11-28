@@ -1,4 +1,4 @@
-import { test, expect, MARIDO, type Backend, type Page } from './fixtures'
+import { test, expect, ESPOSA, MARIDO, type Backend, type Page } from './fixtures'
 
 async function createInvite(backend: Backend, email: string): Promise<string> {
   const step = await backend.api<{ meta?: { stepUpToken?: string } }>('/api/auth/2fa/verify', {
@@ -57,20 +57,36 @@ test.describe('Convite por link', () => {
     await page.goto('/login')
     await loginWithCode(page, backend, guest)
 
-    await expect(page).toHaveURL(/\/space\?invite=/, { timeout: 15_000 })
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('ml.space')), { timeout: 15_000 })
+      .toBe(backend.space)
+    await expect(page).not.toHaveURL(/onboarding/)
+  })
+
+  test('entra no espaço só fazendo login, sem abrir o link', async ({ page, backend }) => {
+    const guest = `convidado-${Date.now()}@casal.test`
+    await createInvite(backend, guest)
+
+    await page.goto('/login')
+    await loginWithCode(page, backend, guest)
+
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('ml.space')), { timeout: 15_000 })
+      .toBe(backend.space)
+    await expect(page).not.toHaveURL(/onboarding/)
+
+    await page.goto('/space')
     await expect(page.getByText('Membros', { exact: true })).toBeVisible({ timeout: 15_000 })
   })
 
   test('guarda leva ao convite em vez do onboarding', async ({ page, backend }) => {
-    const guest = `convidado-${Date.now()}@casal.test`
-    const token = await createInvite(backend, guest)
-    const session = await backend.login(guest)
+    const token = await createInvite(backend, ESPOSA.email)
     await page.addInitScript(
-      ({ token, invite }) => {
-        localStorage.setItem('ml.token', token)
+      ({ session, invite }) => {
+        localStorage.setItem('ml.token', session)
         localStorage.setItem('ml.pending.inviteToken', invite)
       },
-      { token: session.token, invite: token },
+      { session: backend.esposa.token, invite: token },
     )
 
     await page.goto('/onboarding')

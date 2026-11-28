@@ -42,6 +42,11 @@ export async function acceptInvite(token: string): Promise<{ spaceId: string }> 
   return apiFetch('/api/invites/accept', { method: 'POST', body: { token } })
 }
 
+/** Aceita o convite pendente do e-mail da conta logada (sem precisar do link). */
+export async function claimPendingInvite(): Promise<{ spaceId: string | null }> {
+  return apiFetch('/api/invites/claim', { method: 'POST', body: {} })
+}
+
 export async function changeMemberRole(
   spaceId: string,
   userId: string,
