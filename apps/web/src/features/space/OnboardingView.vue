@@ -48,7 +48,7 @@ async function submitInvite(): Promise<void> {
   try {
     const result = await createInvite(session.spaceId, inviteEmail.value.trim(), inviteRole.value)
     inviteToken.value = result.token
-    status.value = 'Convite criado e enviado por e-mail (válido por 30 min).'
+    status.value = 'Convite criado e enviado por e-mail.'
   } catch {
     status.value = 'Não foi possível criar o convite (a ação exige 2FA).'
   } finally {

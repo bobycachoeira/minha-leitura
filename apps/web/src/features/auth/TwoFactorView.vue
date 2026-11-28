@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { verify2fa } from '../../api/auth-api.js'
+import { pendingInvitePath } from '../../lib/pending-invite.js'
 import { useSessionStore } from '../../stores/session.js'
 import AppIcon from '../../components/AppIcon.vue'
 
@@ -26,7 +27,9 @@ async function submit(): Promise<void> {
     session.setToken(result.token)
     session.setUser({ id: result.record.id, email: result.record.email, name: result.record.name })
     session.applyStepUp(result.meta?.stepUpToken ?? null)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    const redirect =
+      pendingInvitePath() ??
+      (typeof route.query.redirect === 'string' ? route.query.redirect : '/')
     await router.push(redirect)
   } catch {
     error.value = 'Código inválido.'

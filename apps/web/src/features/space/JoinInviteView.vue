@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { inviteStatus } from '../../api/space-api.js'
 import { ApiRequestError } from '../../api/client.js'
+import { clearPendingInvite, setPendingInvite } from '../../lib/pending-invite.js'
 import { useSessionStore } from '../../stores/session.js'
 import AppIcon from '../../components/AppIcon.vue'
 
@@ -35,10 +36,13 @@ async function run(): Promise<void> {
   try {
     await inviteStatus(value)
   } catch (error) {
+    clearPendingInvite()
     status.value = 'error'
     message.value = errorMessage(error)
     return
   }
+  // Persiste o convite: o login pode ser reaberto em outra aba/sem o redirect.
+  setPendingInvite(value)
   const target = { path: '/space', query: { invite: value } }
   if (session.isAuthenticated) {
     await router.replace(target)

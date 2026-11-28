@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { getPendingInvite } from '../lib/pending-invite.js'
 import { useSessionStore } from '../stores/session.js'
 
 export const router = createRouter({
@@ -131,6 +132,19 @@ router.beforeEach((to) => {
   const session = useSessionStore()
   if (to.meta.requiresAuth && !session.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  // Convite pendente tem prioridade: não deixa cair no onboarding antes de aceitar.
+  const pendingInvite = getPendingInvite()
+  if (
+    session.isAuthenticated &&
+    !session.hasSpace &&
+    pendingInvite &&
+    !to.query.invite &&
+    to.name !== 'login' &&
+    to.name !== 'join' &&
+    to.name !== 'two-factor'
+  ) {
+    return { path: '/space', query: { invite: pendingInvite } }
   }
   if (
     session.isAuthenticated &&

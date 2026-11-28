@@ -109,6 +109,11 @@ function h_space_post_api_spaces_id_invites(c) {
   }
   var role = data.role === 'viewer' ? 'viewer' : 'partner'
 
+  // Convites de família podem ser lidos no dia seguinte; use um TTL generoso
+  // (7 dias por padrão) e configurável por CF_INVITE_TTL_MINUTES.
+  var ttlMinutes = Number($os.getenv('CF_INVITE_TTL_MINUTES') || 7 * 24 * 60)
+  var expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString()
+
   var token = $security.randomString(48)
   var collection = $app.findCollectionByNameOrId('invites')
   var invite = new Record(collection)
@@ -116,7 +121,7 @@ function h_space_post_api_spaces_id_invites(c) {
   invite.set('role', role)
   invite.set('email_invited', email)
   invite.set('token_hash', $security.sha256(token))
-  invite.set('expires_at', new Date(Date.now() + 30 * 60 * 1000).toISOString())
+  invite.set('expires_at', expiresAt)
   invite.set('single_use', true)
   $app.save(invite)
 
@@ -130,14 +135,14 @@ function h_space_post_api_spaces_id_invites(c) {
       '<p>Você foi convidado(a) para acompanhar um espaço no Minha Leitura.</p>' +
         '<p><a href="' + inviteLink + '">Aceitar convite</a></p>' +
         '<p>Ou use o código: <strong>' + token + '</strong></p>' +
-        '<p>O convite expira em 30 minutos e só pode ser usado uma vez.</p>',
+        '<p>O convite é de uso único e vinculado ao seu e-mail.</p>',
     )
   } catch (err) {
     http.logStructured('invite.mail_failed', { error: String(err) })
   }
 
   audit.writeAudit($app, { space: spaceId, actor: ctx.userId, action: 'member.invite', entity: 'invites', entityId: invite.id })
-  return http.ok(c, { inviteId: invite.id, token: token, link: inviteLink }, 201)
+  return http.ok(c, { inviteId: invite.id, token: token, link: inviteLink, expiresAt: expiresAt }, 201)
 }
 
 // Verificação pública do link (sem autenticação): permite avisar o convidado

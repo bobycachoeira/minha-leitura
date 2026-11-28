@@ -12,6 +12,7 @@ import {
 import { useSessionStore } from '../../stores/session.js'
 import { useToastsStore } from '../../stores/toasts.js'
 import { ApiRequestError, getStepUpToken } from '../../api/client.js'
+import { clearPendingInvite } from '../../lib/pending-invite.js'
 import AppIcon from '../../components/AppIcon.vue'
 import Avatar from '../../components/Avatar.vue'
 import SkeletonBlock from '../../components/SkeletonBlock.vue'
@@ -62,7 +63,7 @@ async function submitInvite(): Promise<void> {
     const result = await createInvite(session.spaceId, inviteEmail.value.trim(), inviteRole.value)
     inviteToken.value = result.token
     sessionStorage.removeItem(PENDING_INVITE_KEY)
-    toasts.push('Convite criado (válido 30 min).')
+    toasts.push('Convite criado e enviado por e-mail.')
   } catch (err) {
     if (err instanceof ApiRequestError && err.code === 'step_up_required') {
       // Remember it so we can retry automatically after the 2FA step-up.
@@ -101,6 +102,7 @@ async function submitAccept(): Promise<void> {
     await inviteStatus(token)
   } catch (error) {
     acceptToken.value = ''
+    clearPendingInvite()
     toasts.push(error instanceof ApiRequestError ? error.message : 'Não foi possível validar o convite.', {
       kind: 'error',
     })
@@ -109,11 +111,19 @@ async function submitAccept(): Promise<void> {
   }
   try {
     const result = await acceptInvite(token)
+    clearPendingInvite()
     session.setSpace(result.spaceId)
     toasts.push('Convite aceito!')
     acceptToken.value = ''
     await load()
-  } catch {
+  } catch (error) {
+    // E-mail diferente: mantém o convite para a pessoa entrar com a conta certa.
+    if (
+      error instanceof ApiRequestError &&
+      error.code !== 'email_mismatch'
+    ) {
+      clearPendingInvite()
+    }
     // error already toasted
   } finally {
     busy.value = false
@@ -183,8 +193,8 @@ onMounted(async () => {
             <AppIcon name="check" :size="15" /> Copiar link do convite
           </button>
           <p class="text-xs text-ink-mute">
-            Válido por 30 min, uso único. Enviamos o link por e-mail; ao entrar com a conta
-            convidada, o convite é aceito sozinho.
+            Uso único e vinculado ao e-mail convidado. Enviamos o link por e-mail; ao entrar com a
+            conta convidada, o convite é aceito sozinho.
           </p>
         </div>
         <p class="text-xs text-ink-mute">Convidar exige 2FA (step-up).</p>

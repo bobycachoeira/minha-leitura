@@ -114,7 +114,7 @@ describe.skipIf(!pbAvailable)('invites (integration)', () => {
   let stepUp = ''
 
   async function createInvite(email: string, role: 'partner' | 'viewer' = 'partner') {
-    const result = await api<{ inviteId: string; token: string; link?: string }>(
+    const result = await api<{ inviteId: string; token: string; link?: string; expiresAt?: string }>(
       pb,
       `/api/spaces/${spaceId}/invites`,
       { token: ownerToken, stepUp, body: { email, role } },
@@ -163,6 +163,10 @@ describe.skipIf(!pbAvailable)('invites (integration)', () => {
     const invite = await createInvite(email, 'viewer')
     expect(invite.link).toContain('/join?token=' + invite.token)
     expect(pb.logs()).toContain('[mailer/dev] to=' + email)
+    // TTL generoso por padrão (7 dias) para não expirar antes de ser lido.
+    expect(new Date(invite.expiresAt as string).getTime()).toBeGreaterThan(
+      Date.now() + 24 * 60 * 60 * 1000,
+    )
 
     const status = await api<{ status: string }>(pb, `/api/invites/${invite.token}/status`)
     expect(status.status).toBe(200)

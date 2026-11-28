@@ -2,6 +2,7 @@
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { requestMagicLink, verifyMagicLink } from '../../api/auth-api.js'
+import { pendingInvitePath } from '../../lib/pending-invite.js'
 import { useSessionStore } from '../../stores/session.js'
 import AppIcon from '../../components/AppIcon.vue'
 
@@ -58,7 +59,9 @@ async function consumeToken(token: string): Promise<void> {
     if (result.token && result.record) {
       session.setToken(result.token)
       session.setUser({ id: result.record.id, email: result.record.email, name: result.record.name })
-      const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+      const redirect =
+        pendingInvitePath() ??
+        (typeof route.query.redirect === 'string' ? route.query.redirect : '/')
       await router.push(redirect)
     }
   } catch {
