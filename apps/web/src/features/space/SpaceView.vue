@@ -4,6 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import {
   acceptInvite,
   createInvite,
+  inviteStatus,
   listMembers,
   listSpaces,
   type SpaceMemberItem,
@@ -31,7 +32,7 @@ const acceptToken = ref('')
 const busy = ref(false)
 
 const inviteLink = computed(() =>
-  inviteToken.value ? `${window.location.origin}/space?invite=${inviteToken.value}` : '',
+  inviteToken.value ? `${window.location.origin}/join?token=${inviteToken.value}` : '',
 )
 
 async function copyInviteLink(): Promise<void> {
@@ -92,10 +93,22 @@ async function resumePendingInvite(): Promise<void> {
 }
 
 async function submitAccept(): Promise<void> {
-  if (!acceptToken.value.trim()) return
+  const token = acceptToken.value.trim()
+  if (!token) return
   busy.value = true
   try {
-    const result = await acceptInvite(acceptToken.value.trim())
+    // Valida antes de aceitar para mostrar uma mensagem clara de expirado/usado.
+    await inviteStatus(token)
+  } catch (error) {
+    acceptToken.value = ''
+    toasts.push(error instanceof ApiRequestError ? error.message : 'Não foi possível validar o convite.', {
+      kind: 'error',
+    })
+    busy.value = false
+    return
+  }
+  try {
+    const result = await acceptInvite(token)
     session.setSpace(result.spaceId)
     toasts.push('Convite aceito!')
     acceptToken.value = ''
@@ -169,7 +182,10 @@ onMounted(async () => {
           <button type="button" class="btn btn-secondary btn-sm w-full" @click="copyInviteLink">
             <AppIcon name="check" :size="15" /> Copiar link do convite
           </button>
-          <p class="text-xs text-ink-mute">Válido por 30 min, uso único. Ela entra com o Magic Link e o convite é aceito sozinho.</p>
+          <p class="text-xs text-ink-mute">
+            Válido por 30 min, uso único. Enviamos o link por e-mail; ao entrar com a conta
+            convidada, o convite é aceito sozinho.
+          </p>
         </div>
         <p class="text-xs text-ink-mute">Convidar exige 2FA (step-up).</p>
       </form>

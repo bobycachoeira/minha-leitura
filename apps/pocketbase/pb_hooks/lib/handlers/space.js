@@ -8,6 +8,7 @@ var http = require(__hooks + '/lib/http.js')
 var auth = require(__hooks + '/lib/auth.js')
 var audit = require(__hooks + '/lib/audit.js')
 var ratelimit = require(__hooks + '/lib/ratelimit.js')
+var mailer = require(__hooks + '/lib/mailer.js')
 
 function body(c) {
   return http.requestBody(c) || {}
@@ -102,7 +103,10 @@ function h_space_post_api_spaces_id_invites(c) {
   if (!limit.allowed) return http.fail(c, 429, 'rate_limited', 'Muitos convites; aguarde')
 
   var data = body(c)
-  if (!data.email) return http.fail(c, 422, 'invalid_email', 'e-mail do convidado é obrigatório')
+  var email = String(data.email || '').trim().toLowerCase()
+  if (!email || email.indexOf('@') === -1) {
+    return http.fail(c, 422, 'invalid_email', 'e-mail do convidado é obrigatório')
+  }
   var role = data.role === 'viewer' ? 'viewer' : 'partner'
 
   var token = $security.randomString(48)
@@ -110,14 +114,55 @@ function h_space_post_api_spaces_id_invites(c) {
   var invite = new Record(collection)
   invite.set('space', spaceId)
   invite.set('role', role)
-  invite.set('email_invited', data.email)
+  invite.set('email_invited', email)
   invite.set('token_hash', $security.sha256(token))
   invite.set('expires_at', new Date(Date.now() + 30 * 60 * 1000).toISOString())
   invite.set('single_use', true)
   $app.save(invite)
 
+  var appUrl = ($os.getenv('CF_APP_URL') || 'http://localhost:5173').replace(/\/$/, '')
+  var inviteLink = appUrl + '/join?token=' + token
+  try {
+    mailer.send(
+      $app,
+      email,
+      'Convite para o Minha Leitura',
+      '<p>Você foi convidado(a) para acompanhar um espaço no Minha Leitura.</p>' +
+        '<p><a href="' + inviteLink + '">Aceitar convite</a></p>' +
+        '<p>Ou use o código: <strong>' + token + '</strong></p>' +
+        '<p>O convite expira em 30 minutos e só pode ser usado uma vez.</p>',
+    )
+  } catch (err) {
+    http.logStructured('invite.mail_failed', { error: String(err) })
+  }
+
   audit.writeAudit($app, { space: spaceId, actor: ctx.userId, action: 'member.invite', entity: 'invites', entityId: invite.id })
-  return http.ok(c, { inviteId: invite.id, token: token }, 201)
+  return http.ok(c, { inviteId: invite.id, token: token, link: inviteLink }, 201)
+}
+
+// Verificação pública do link (sem autenticação): permite avisar o convidado
+// antes de levá-lo ao login que o convite expirou, foi usado ou é inválido.
+function h_invites_get_api_invites_token_status(c) {
+  var token = http.pathParam(c, 'token') || ''
+  if (!token) return http.fail(c, 404, 'invite_invalid', 'Convite inválido. Peça um novo ao titular.')
+  var invite = null
+  try {
+    invite = $app.findFirstRecordByFilter('invites', 'token_hash = {:hash}', {
+      hash: $security.sha256(token),
+    })
+  } catch (e) {
+    invite = null
+  }
+  if (!invite) {
+    return http.fail(c, 404, 'invite_invalid', 'Convite inválido. Peça um novo ao titular.')
+  }
+  if (invite.getString('used_at')) {
+    return http.fail(c, 410, 'invite_used', 'Este convite já foi utilizado. Peça um novo ao titular.')
+  }
+  if (new Date(invite.getString('expires_at')).getTime() < Date.now()) {
+    return http.fail(c, 410, 'invite_expired', 'Este convite expirou. Peça um novo ao titular.')
+  }
+  return http.ok(c, { status: 'valid', expiresAt: invite.getString('expires_at') })
 }
 
 function h_space_post_api_invites_accept(c) {
@@ -129,12 +174,25 @@ function h_space_post_api_invites_accept(c) {
   var hash = $security.sha256(data.token)
   var invite = null
   try {
-    invite = $app.findFirstRecordByFilter('invites', 'token_hash = {:hash} && used_at = null', { hash: hash })
+    invite = $app.findFirstRecordByFilter('invites', 'token_hash = {:hash}', { hash: hash })
   } catch (e) {
-    return http.fail(c, 404, 'invite_not_found', 'Convite inválido ou já usado')
+    return http.fail(c, 404, 'invite_invalid', 'Convite inválido. Peça um novo ao titular.')
+  }
+  if (!invite) {
+    return http.fail(c, 404, 'invite_invalid', 'Convite inválido. Peça um novo ao titular.')
+  }
+  if (invite.getString('used_at')) {
+    return http.fail(c, 410, 'invite_used', 'Este convite já foi utilizado. Peça um novo ao titular.')
   }
   if (new Date(invite.getString('expires_at')).getTime() < Date.now()) {
-    return http.fail(c, 410, 'invite_expired', 'Convite expirado')
+    return http.fail(c, 410, 'invite_expired', 'Este convite expirou. Peça um novo ao titular.')
+  }
+
+  // O link só vale para o e-mail convidado.
+  var user = $app.findRecordById('users', userId)
+  var userEmail = String(user.email() || '').toLowerCase()
+  if (String(invite.getString('email_invited')).toLowerCase() !== userEmail) {
+    return http.fail(c, 403, 'email_mismatch', 'Este convite foi enviado para outro e-mail. Entre com a conta convidada.')
   }
 
   var spaceId = invite.getString('space')
@@ -192,6 +250,7 @@ module.exports = {
   h_space_post_api_spaces: h_space_post_api_spaces,
   h_space_get_api_spaces_id_members: h_space_get_api_spaces_id_members,
   h_space_post_api_spaces_id_invites: h_space_post_api_spaces_id_invites,
+  h_invites_get_api_invites_token_status: h_invites_get_api_invites_token_status,
   h_space_post_api_invites_accept: h_space_post_api_invites_accept,
   h_space_patch_api_spaces_id_members_userId: h_space_patch_api_spaces_id_members_userId
 }

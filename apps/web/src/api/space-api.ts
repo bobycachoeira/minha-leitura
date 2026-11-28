@@ -30,8 +30,12 @@ export async function createInvite(
   spaceId: string,
   email: string,
   role: 'partner' | 'viewer',
-): Promise<{ inviteId: string; token: string }> {
+): Promise<{ inviteId: string; token: string; link?: string }> {
   return apiFetch(`/api/spaces/${spaceId}/invites`, { method: 'POST', stepUp: true, body: { email, role } })
+}
+
+export async function inviteStatus(token: string): Promise<{ status: 'valid'; expiresAt: string }> {
+  return apiFetch(`/api/invites/${encodeURIComponent(token)}/status`, { auth: false })
 }
 
 export async function acceptInvite(token: string): Promise<{ spaceId: string }> {

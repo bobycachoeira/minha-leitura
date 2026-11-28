@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { acceptInvite, createInvite, createSpace, listSpaces } from '../../api/space-api.js'
 import { useSessionStore } from '../../stores/session.js'
@@ -12,6 +12,9 @@ const name = ref('')
 const inviteEmail = ref('')
 const inviteRole = ref<'partner' | 'viewer'>('partner')
 const inviteToken = ref<string | null>(null)
+const inviteLink = computed(() =>
+  inviteToken.value ? `${window.location.origin}/join?token=${inviteToken.value}` : '',
+)
 const acceptToken = ref('')
 const status = ref<string | null>(null)
 const busy = ref(false)
@@ -45,7 +48,7 @@ async function submitInvite(): Promise<void> {
   try {
     const result = await createInvite(session.spaceId, inviteEmail.value.trim(), inviteRole.value)
     inviteToken.value = result.token
-    status.value = 'Convite criado (válido por 30 min).'
+    status.value = 'Convite criado e enviado por e-mail (válido por 30 min).'
   } catch {
     status.value = 'Não foi possível criar o convite (a ação exige 2FA).'
   } finally {
@@ -100,8 +103,8 @@ onMounted(loadSpaces)
           </select>
           <button type="button" class="btn btn-ink" :disabled="busy" @click="submitInvite">Convidar</button>
         </div>
-        <p v-if="inviteToken" class="break-all rounded-xl bg-paper-sunken px-3 py-2 text-xs text-ink-soft">
-          Token: {{ inviteToken }}
+        <p v-if="inviteLink" class="break-all rounded-xl bg-paper-sunken px-3 py-2 text-xs text-ink-soft">
+          {{ inviteLink }}
         </p>
       </div>
 

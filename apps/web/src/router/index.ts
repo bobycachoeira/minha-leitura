@@ -96,6 +96,11 @@ export const router = createRouter({
       component: () => import('../features/auth/LoginView.vue'),
     },
     {
+      path: '/join',
+      name: 'join',
+      component: () => import('../features/space/JoinInviteView.vue'),
+    },
+    {
       path: '/2fa',
       name: 'two-factor',
       component: () => import('../features/auth/TwoFactorView.vue'),
@@ -133,6 +138,7 @@ router.beforeEach((to) => {
     !to.query.invite &&
     to.name !== 'onboarding' &&
     to.name !== 'login' &&
+    to.name !== 'join' &&
     to.name !== 'two-factor'
   ) {
     return { name: 'onboarding' }
